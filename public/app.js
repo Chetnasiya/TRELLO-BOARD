@@ -245,6 +245,7 @@ async function selectBoard(boardId) {
     const board = state.boards.find(item => item.id === boardId);
     if (!board) return;
     const result = await request(`/issues?boardId=${encodeURIComponent(boardId)}`);
+    if (state.selectedBoardId !== boardId) return;
     state.issues = result.issues;
     elements["selected-board-title"].textContent = board.title;
     elements["issue-board"].hidden = false;
