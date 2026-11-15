@@ -18,6 +18,10 @@ body { margin: 0; background: var(--canvas); color: var(--ink); }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
+:where(a, button, input, textarea, select, summary):focus-visible {
+    outline: 3px solid rgba(103,88,216,.55);
+    outline-offset: 3px;
+}
 
 .page-shell { min-height: 100vh; }
 .topbar {

@@ -38,6 +38,10 @@ test("the browser app and its assets are served by the backend", async () => {
     const script = await fetch(`${baseUrl}/app.js`);
     assert.equal(script.status, 200);
     assert.match(script.headers.get("content-type"), /javascript/);
+
+    const stylesheet = await fetch(`${baseUrl}/styles.css`);
+    assert.equal(stylesheet.status, 200);
+    assert.match(await stylesheet.text(), /:focus-visible/);
 });
 
 test("oversized JSON requests receive a payload-too-large response", async () => {
