@@ -8,7 +8,8 @@ const state = {
     selectedBoardId: null,
     issues: [],
     userId: null,
-    authMode: "signin"
+    authMode: "signin",
+    searchQuery: ""
 };
 
 const elements = Object.fromEntries([
@@ -21,7 +22,9 @@ const elements = Object.fromEntries([
     "refresh-button", "board-tabs", "board-form", "board-title", "board-empty",
     "issue-board", "selected-board-title", "issue-form", "issue-title", "issue-state",
     "issue-columns", "toast", "welcome-create", "join-id", "organization-title",
-    "organization-description"
+    "organization-description", "theme-toggle", "issue-search", "search-count",
+    "search-clear", "board-metrics", "metric-todo", "metric-prog", "metric-done",
+    "metric-percent", "progress-bar-fill"
 ].map(id => [id, document.getElementById(id)]));
 
 function decodeUserId(token) {
@@ -129,6 +132,8 @@ async function signIn(username, password) {
 function clearBoardSelection() {
     state.selectedBoardId = null;
     state.issues = [];
+    state.searchQuery = "";
+    if (elements["issue-search"]) elements["issue-search"].value = "";
     elements["issue-board"].hidden = true;
     elements["board-empty"].hidden = state.boards.length > 0;
 }
@@ -247,14 +252,64 @@ async function selectBoard(boardId) {
     const result = await request(`/issues?boardId=${encodeURIComponent(boardId)}`);
     if (state.selectedBoardId !== boardId) return;
     state.issues = result.issues;
+    state.searchQuery = "";
+    if (elements["issue-search"]) elements["issue-search"].value = "";
     elements["selected-board-title"].textContent = board.title;
     elements["issue-board"].hidden = false;
     renderIssues();
 }
 
+async function updateIssueStatus(issueId, newState) {
+    const result = await request("/issues", {
+        method: "PUT",
+        body: { issueId, state: newState }
+    });
+    state.issues = state.issues.map(item => item.id === result.issue.id ? result.issue : item);
+    renderIssues();
+    showToast("Issue status updated.");
+}
+
+function updateBoardMetrics() {
+    const total = state.issues.length;
+    const todoCount = state.issues.filter(issue => issue.state === "TODO").length;
+    const progCount = state.issues.filter(issue => issue.state === "IN_PROGRESS").length;
+    const doneCount = state.issues.filter(issue => issue.state === "DONE").length;
+    const percent = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    if (elements["metric-todo"]) elements["metric-todo"].textContent = String(todoCount);
+    if (elements["metric-prog"]) elements["metric-prog"].textContent = String(progCount);
+    if (elements["metric-done"]) elements["metric-done"].textContent = String(doneCount);
+    if (elements["metric-percent"]) elements["metric-percent"].textContent = `${percent}% done`;
+
+    if (elements["progress-bar-fill"]) {
+        elements["progress-bar-fill"].style.width = `${percent}%`;
+        const bar = elements["progress-bar-fill"].parentElement;
+        if (bar) bar.setAttribute("aria-valuenow", String(percent));
+    }
+}
+
 function renderIssues() {
     const columns = elements["issue-columns"];
     columns.replaceChildren();
+
+    const query = state.searchQuery.trim().toLowerCase();
+    const visibleIssues = query
+        ? state.issues.filter(issue => issue.title.toLowerCase().includes(query))
+        : state.issues;
+
+    if (elements["search-count"]) {
+        if (query) {
+            elements["search-count"].hidden = false;
+            elements["search-count"].textContent = `${visibleIssues.length} of ${state.issues.length}`;
+            if (elements["search-clear"]) elements["search-clear"].hidden = false;
+        } else {
+            elements["search-count"].hidden = true;
+            if (elements["search-clear"]) elements["search-clear"].hidden = true;
+        }
+    }
+
+    updateBoardMetrics();
+
     const definitions = [
         ["TODO", "To do"],
         ["IN_PROGRESS", "In progress"],
@@ -262,12 +317,26 @@ function renderIssues() {
     ];
     for (const [status, label] of definitions) {
         const column = makeElement("section", "issue-column");
+        column.dataset.status = status;
+
         const heading = makeElement("div", "column-heading");
-        heading.append(makeElement("span", "", label));
-        heading.append(makeElement("span", "column-count", String(state.issues.filter(issue => issue.state === status).length)));
+        const titleWrap = makeElement("div", "column-title-wrap");
+        const badgeDot = makeElement("span", "column-badge-dot");
+        titleWrap.append(badgeDot, makeElement("span", "", label));
+
+        const count = makeElement("span", "column-count", String(visibleIssues.filter(issue => issue.state === status).length));
+        heading.append(titleWrap, count);
         column.append(heading);
-        const matching = state.issues.filter(issue => issue.state === status);
-        if (!matching.length) column.append(makeElement("p", "column-empty", "Nothing here yet"));
+
+        const matching = visibleIssues.filter(issue => issue.state === status);
+        if (!matching.length) {
+            const emptyMsg = query
+                ? "No matching issues"
+                : (status === "TODO" ? "No pending tasks. Add one above!" :
+                   status === "IN_PROGRESS" ? "Nothing in progress right now." :
+                   "No completed tasks yet.");
+            column.append(makeElement("p", "column-empty", emptyMsg));
+        }
         for (const issue of matching) column.append(createIssueCard(issue));
         columns.append(column);
     }
@@ -275,11 +344,60 @@ function renderIssues() {
 
 function createIssueCard(issue) {
     const card = makeElement("article", "issue-card");
+    card.dataset.status = issue.state;
     card.append(makeElement("h3", "", issue.title));
+
     const footer = makeElement("div", "issue-card-footer");
     const date = makeElement("time", "", new Date(issue.createdAt).toLocaleDateString(undefined, {
         month: "short", day: "numeric"
     }));
+
+    const actions = makeElement("div", "issue-card-actions");
+
+    if (issue.state === "TODO") {
+        const startBtn = makeElement("button", "quick-action-btn", "Start →");
+        startBtn.type = "button";
+        startBtn.setAttribute("aria-label", `Start working on ${issue.title}`);
+        startBtn.addEventListener("click", async () => {
+            startBtn.disabled = true;
+            try {
+                await updateIssueStatus(issue.id, "IN_PROGRESS");
+            } catch (err) {
+                startBtn.disabled = false;
+                reportError(err);
+            }
+        });
+        actions.append(startBtn);
+    } else if (issue.state === "IN_PROGRESS") {
+        const doneBtn = makeElement("button", "quick-action-btn", "Done ✓");
+        doneBtn.type = "button";
+        doneBtn.setAttribute("aria-label", `Mark ${issue.title} as done`);
+        doneBtn.addEventListener("click", async () => {
+            doneBtn.disabled = true;
+            try {
+                await updateIssueStatus(issue.id, "DONE");
+            } catch (err) {
+                doneBtn.disabled = false;
+                reportError(err);
+            }
+        });
+        actions.append(doneBtn);
+    } else if (issue.state === "DONE") {
+        const reopenBtn = makeElement("button", "quick-action-btn", "Reopen ↺");
+        reopenBtn.type = "button";
+        reopenBtn.setAttribute("aria-label", `Reopen ${issue.title}`);
+        reopenBtn.addEventListener("click", async () => {
+            reopenBtn.disabled = true;
+            try {
+                await updateIssueStatus(issue.id, "TODO");
+            } catch (err) {
+                reopenBtn.disabled = false;
+                reportError(err);
+            }
+        });
+        actions.append(reopenBtn);
+    }
+
     const status = document.createElement("select");
     status.setAttribute("aria-label", `Change status for ${issue.title}`);
     for (const [value, label] of [["TODO", "To do"], ["IN_PROGRESS", "In progress"], ["DONE", "Done"]]) {
@@ -292,19 +410,15 @@ function createIssueCard(issue) {
     status.addEventListener("change", async () => {
         status.disabled = true;
         try {
-            const result = await request("/issues", {
-                method: "PUT",
-                body: { issueId: issue.id, state: status.value }
-            });
-            state.issues = state.issues.map(item => item.id === result.issue.id ? result.issue : item);
-            renderIssues();
-            showToast("Issue status updated.");
+            await updateIssueStatus(issue.id, status.value);
         } catch (error) {
             status.disabled = false;
             reportError(error);
         }
     });
-    footer.append(date, status);
+
+    actions.append(status);
+    footer.append(date, actions);
     card.append(footer);
     return card;
 }
@@ -482,6 +596,12 @@ elements["issue-form"].addEventListener("submit", async event => {
 elements["copy-org-id"].addEventListener("click", async () => {
     try {
         await navigator.clipboard.writeText(state.organizationId);
+        elements["copy-org-id"].textContent = "✓ Copied!";
+        elements["copy-org-id"].classList.add("copied");
+        setTimeout(() => {
+            elements["copy-org-id"].textContent = "Copy ID";
+            elements["copy-org-id"].classList.remove("copied");
+        }, 2000);
         showToast("Organization ID copied to clipboard.");
     } catch {
         elements["join-id"].focus();
@@ -499,6 +619,74 @@ elements["refresh-button"].addEventListener("click", async () => {
         reportError(error);
     }
 });
+
+// Search and filter listeners
+if (elements["issue-search"]) {
+    elements["issue-search"].addEventListener("input", () => {
+        state.searchQuery = elements["issue-search"].value;
+        renderIssues();
+    });
+}
+
+if (elements["search-clear"]) {
+    elements["search-clear"].addEventListener("click", () => {
+        state.searchQuery = "";
+        elements["issue-search"].value = "";
+        renderIssues();
+        elements["issue-search"].focus();
+    });
+}
+
+// Color scheme theme toggle implementation
+function getResolvedTheme() {
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    const content = meta ? meta.content : "light dark";
+    if (content === "dark") return "dark";
+    if (content === "light") return "light";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function updateThemeToggleUI() {
+    const isDark = getResolvedTheme() === "dark";
+    const btn = elements["theme-toggle"];
+    if (!btn) return;
+    btn.setAttribute("aria-label", isDark ? "Switch to light theme" : "Switch to dark theme");
+    btn.setAttribute("title", isDark ? "Switch to light theme" : "Switch to dark theme");
+}
+
+function toggleTheme() {
+    const currentTheme = getResolvedTheme();
+    const targetTheme = currentTheme === "dark" ? "light" : "dark";
+    const systemPrefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const systemTheme = systemPrefersDark ? "dark" : "light";
+    const meta = document.querySelector('meta[name="color-scheme"]');
+
+    if (targetTheme === systemTheme) {
+        localStorage.removeItem("color-scheme");
+        if (meta) meta.content = "light dark";
+    } else {
+        localStorage.setItem("color-scheme", targetTheme);
+        if (meta) meta.content = targetTheme;
+    }
+    updateThemeToggleUI();
+}
+
+window.addEventListener("storage", event => {
+    if (event.key === "color-scheme") {
+        const meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.content = event.newValue || "light dark";
+        updateThemeToggleUI();
+    }
+});
+
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    updateThemeToggleUI();
+});
+
+if (elements["theme-toggle"]) {
+    elements["theme-toggle"].addEventListener("click", toggleTheme);
+    updateThemeToggleUI();
+}
 
 if (state.token) {
     state.userId = decodeUserId(state.token);
