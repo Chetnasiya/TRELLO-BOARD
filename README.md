@@ -2,7 +2,7 @@
 
 Tandem is a small team board app with an Express API and a browser frontend served from the same origin.
 
-## Run locally
+## Run locally.
 
 ```sh
 npm install
