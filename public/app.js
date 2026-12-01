@@ -621,20 +621,30 @@ elements["refresh-button"].addEventListener("click", async () => {
 });
 
 // Search and filter listeners
+function clearIssueSearch(focusInput = false) {
+    state.searchQuery = "";
+    if (elements["issue-search"]) {
+        elements["issue-search"].value = "";
+        if (focusInput) elements["issue-search"].focus();
+    }
+    renderIssues();
+}
+
 if (elements["issue-search"]) {
     elements["issue-search"].addEventListener("input", () => {
         state.searchQuery = elements["issue-search"].value;
         renderIssues();
     });
+    elements["issue-search"].addEventListener("keydown", event => {
+        if (event.key === "Escape" && state.searchQuery) {
+            event.preventDefault();
+            clearIssueSearch(true);
+        }
+    });
 }
 
 if (elements["search-clear"]) {
-    elements["search-clear"].addEventListener("click", () => {
-        state.searchQuery = "";
-        elements["issue-search"].value = "";
-        renderIssues();
-        elements["issue-search"].focus();
-    });
+    elements["search-clear"].addEventListener("click", () => clearIssueSearch(true));
 }
 
 // Color scheme theme toggle implementation
