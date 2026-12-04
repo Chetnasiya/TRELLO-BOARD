@@ -50,11 +50,22 @@ function showToast(message, isError = false) {
     toastTimer = setTimeout(() => { elements.toast.hidden = true; }, 4200);
 }
 
+function updateDocumentTitle(boardTitle = "") {
+    if (boardTitle && state.organization?.title) {
+        document.title = `${boardTitle} · ${state.organization.title} — Tandem`;
+    } else if (state.organization?.title) {
+        document.title = `${state.organization.title} — Tandem`;
+    } else {
+        document.title = "Tandem — Team boards";
+    }
+}
+
 function showAuthentication(message = "") {
     elements["auth-view"].hidden = false;
     elements["workspace-view"].hidden = true;
     elements["current-user"].hidden = true;
     elements["logout-button"].hidden = true;
+    updateDocumentTitle();
     setAuthMode("signin");
     if (message) setAuthMessage(message);
 }
@@ -136,6 +147,7 @@ function clearBoardSelection() {
     if (elements["issue-search"]) elements["issue-search"].value = "";
     elements["issue-board"].hidden = true;
     elements["board-empty"].hidden = state.boards.length > 0;
+    updateDocumentTitle();
 }
 
 async function openOrganization(organizationId) {
@@ -256,6 +268,7 @@ async function selectBoard(boardId) {
     if (elements["issue-search"]) elements["issue-search"].value = "";
     elements["selected-board-title"].textContent = board.title;
     elements["issue-board"].hidden = false;
+    updateDocumentTitle(board.title);
     renderIssues();
 }
 
