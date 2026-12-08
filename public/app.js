@@ -78,6 +78,20 @@ function showWorkspace() {
     elements["current-user"].textContent = state.username || "Team member";
 }
 
+function clearSessionState() {
+    localStorage.removeItem("tandemToken");
+    localStorage.removeItem("tandemUsername");
+    state.token = null;
+    state.username = null;
+    state.userId = null;
+    state.organization = null;
+    state.members = null;
+    state.boards = [];
+    state.selectedBoardId = null;
+    state.issues = [];
+    state.searchQuery = "";
+}
+
 async function request(url, options = {}) {
     const headers = { ...(options.headers || {}) };
     if (state.token) headers.authorization = `Bearer ${state.token}`;
@@ -90,11 +104,7 @@ async function request(url, options = {}) {
     });
     const result = await response.json();
     if (response.status === 401 && state.token) {
-        localStorage.removeItem("tandemToken");
-        localStorage.removeItem("tandemUsername");
-        state.token = null;
-        state.username = null;
-        state.userId = null;
+        clearSessionState();
         showAuthentication("Your session expired. Please sign in again.");
     }
     if (!response.ok) throw new Error(result.message || "The request could not be completed.");
@@ -480,15 +490,7 @@ elements["auth-form"].addEventListener("submit", async event => {
 });
 
 elements["logout-button"].addEventListener("click", () => {
-    localStorage.removeItem("tandemToken");
-    localStorage.removeItem("tandemUsername");
-    state.token = null;
-    state.username = null;
-    state.userId = null;
-    state.organization = null;
-    state.members = null;
-    state.boards = [];
-    state.selectedBoardId = null;
+    clearSessionState();
     showAuthentication();
     elements["auth-form"].reset();
     setAuthMode("signin");
